@@ -18,6 +18,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Casbin.Model;
 using Casbin.Persist;
@@ -299,6 +300,29 @@ public class AdapterTest
             Assert.True(e2.Enforce("bob", "data2, data3", "read"));
             Assert.True(e2.Enforce("carol", "\"data4\"", "write"));
             Assert.Equal(3, e2.GetPolicy().Count());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task TestFileAdapterWritesLFWithoutBom()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "p, alice, data1, read");
+            Enforcer e = new("Examples/basic_model.conf", new FileAdapter(path));
+            e.AddPolicy("bob", "data2", "write");
+            const string expected = "p, alice, data1, read\np, bob, data2, write";
+
+            e.SavePolicy();
+            Assert.Equal(expected, Encoding.UTF8.GetString(File.ReadAllBytes(path)));
+
+            await e.SavePolicyAsync();
+            Assert.Equal(expected, Encoding.UTF8.GetString(File.ReadAllBytes(path)));
         }
         finally
         {

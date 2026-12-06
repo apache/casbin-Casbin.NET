@@ -112,7 +112,7 @@ public abstract class BaseAdapter
         {
             case ReadSource.File:
                 IEnumerable<string> policy = ConvertToPolicyStrings(store);
-                SavePolicyFile(string.Join(Environment.NewLine, policy));
+                SavePolicyFile(string.Join("\n", policy));
                 return;
             default:
                 throw new NotSupportedException("Save policy is not supported for this source");
@@ -135,7 +135,7 @@ public abstract class BaseAdapter
         {
             case ReadSource.File:
                 IEnumerable<string> policy = ConvertToPolicyStrings(store);
-                return SavePolicyFileAsync(string.Join(Environment.NewLine, policy));
+                return SavePolicyFileAsync(string.Join("\n", policy));
             default:
                 throw new NotSupportedException("Save policy is not supported for this source");
         }
@@ -189,7 +189,7 @@ public abstract class BaseAdapter
 
     private void SavePolicyFile(string text)
     {
-        File.WriteAllText(OriginalPath, text, Encoding.UTF8);
+        File.WriteAllText(OriginalPath, text, new UTF8Encoding(false));
     }
 
     private async Task SavePolicyFileAsync(string text)
