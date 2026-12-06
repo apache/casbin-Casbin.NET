@@ -18,6 +18,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Casbin.Model;
 
@@ -36,8 +37,48 @@ public record PolicyValues : IPolicyValues
     internal static string ToText<T>(T values) where T : IPolicyValues
         => string.Join(PermConstants.PolicySeparatorString, values);
 
+    // ToKey returns the text of the values with backslashes and commas inside a value escaped,
+    // so that different values never share a key. Values without them keep their text as the key.
+    internal static string ToKey<T>(T values) where T : IPolicyValues
+    {
+        bool escape = false;
+        foreach (string value in values)
+        {
+            if (value is not null && value.IndexOfAny(s_escapedChars) >= 0)
+            {
+                escape = true;
+                break;
+            }
+        }
+
+        if (escape is false)
+        {
+            return values.ToText();
+        }
+
+        return string.Join(PermConstants.PolicySeparatorString,
+            values.Select(value => value?.Replace("\\", "\\\\").Replace(",", "\\,")));
+    }
+
+    private static readonly char[] s_escapedChars = { '\\', ',' };
+
     internal static bool Equals<T>(T values, T other) where T : IPolicyValues
-        => values.Count == other.Count && values.ToText().Equals(other.ToText());
+    {
+        if (other is null || values.Count != other.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (string.Equals(values[i], other[i], StringComparison.Ordinal) is false)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     internal static string ToStringValue<T>(T value) =>
         value is not null

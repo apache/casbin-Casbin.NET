@@ -48,6 +48,26 @@ public partial class ModelTest
     }
 
     [Fact]
+    public void TestPolicyValuesWithCommasAreDistinct()
+    {
+        Enforcer e = new(TestModelFixture.GetNewTestModel(TestModelFixture.BasicModelText));
+
+        Assert.True(e.AddPolicy("a, b", "c", "read"));
+        Assert.False(e.HasPolicy("a", "b, c", "read"));
+        Assert.True(e.AddPolicy("a", "b, c", "read"));
+        Assert.True(e.AddPolicy(@"a\", "b, c", "read"));
+        Assert.True(e.AddPolicy("a", @"\b, c", "read"));
+
+        Assert.True(e.RemovePolicy("a, b", "c", "read"));
+        Assert.False(e.HasPolicy("a, b", "c", "read"));
+        Assert.True(e.HasPolicy("a", "b, c", "read"));
+        Assert.True(e.HasPolicy(@"a\", "b, c", "read"));
+        Assert.True(e.HasPolicy("a", @"\b, c", "read"));
+        Assert.True(e.Enforce("a", "b, c", "read"));
+        Assert.False(e.Enforce("a, b", "c", "read"));
+    }
+
+    [Fact]
     public void TestBasicModelNoPolicy()
     {
         Enforcer e = new(TestModelFixture.GetNewTestModel(TestModelFixture.BasicModelText));

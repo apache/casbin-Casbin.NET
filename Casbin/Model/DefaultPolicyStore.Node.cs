@@ -56,7 +56,7 @@ public partial class DefaultPolicyStore
             Lock.EnterReadLock();
             try
             {
-                return PolicyTextSet.Contains(values.ToText());
+                return PolicyTextSet.Contains(PolicyValues.ToKey(values));
             }
             finally
             {
@@ -95,7 +95,7 @@ public partial class DefaultPolicyStore
             try
             {
                 Policy.Add(values);
-                PolicyTextSet.Add(values.ToText());
+                PolicyTextSet.Add(PolicyValues.ToKey(values));
             }
             finally
             {
@@ -130,8 +130,8 @@ public partial class DefaultPolicyStore
 
                     Policy.RemoveAt(i);
                     Policy.Insert(i, newValues);
-                    PolicyTextSet.Remove(oldValues.ToText());
-                    PolicyTextSet.Add(newValues.ToText());
+                    PolicyTextSet.Remove(PolicyValues.ToKey(oldValues));
+                    PolicyTextSet.Add(PolicyValues.ToKey(newValues));
                     return true;
                 }
             }
@@ -171,13 +171,13 @@ public partial class DefaultPolicyStore
 
                 foreach (IPolicyValues oldValues in oldValuesList)
                 {
-                    PolicyTextSet.Remove(oldValues.ToText());
+                    PolicyTextSet.Remove(PolicyValues.ToKey(oldValues));
                 }
 
                 for (int i = 0; i < newValuesList.Count; i++)
                 {
                     Policy[indexes[i]] = newValuesList[i];
-                    PolicyTextSet.Add(newValuesList[i].ToText());
+                    PolicyTextSet.Add(PolicyValues.ToKey(newValuesList[i]));
                 }
             }
             finally
@@ -207,7 +207,7 @@ public partial class DefaultPolicyStore
                     }
 
                     Policy.RemoveAt(i);
-                    PolicyTextSet.Remove(values.ToText());
+                    PolicyTextSet.Remove(PolicyValues.ToKey(values));
                     return true;
                 }
             }
@@ -317,7 +317,7 @@ public partial class DefaultPolicyStore
             {
                 int lastIndex = Policy.FindLastIndex(LastLessOrEqualPriority);
                 Policy.Insert(lastIndex + 1, values);
-                PolicyTextSet.Add(values.ToText());
+                PolicyTextSet.Add(PolicyValues.ToKey(values));
             }
             finally
             {
