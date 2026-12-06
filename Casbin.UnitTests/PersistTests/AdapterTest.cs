@@ -331,6 +331,26 @@ public class AdapterTest
     }
 
     [Fact]
+    public async Task TestFileAdapterSkipsWhitespaceOnlyLines()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "p, alice, data1, read\n   \n\t\np, bob, data2, write\n");
+            Enforcer e = new("Examples/basic_model.conf", new FileAdapter(path));
+            Assert.True(e.Enforce("alice", "data1", "read"));
+            Assert.True(e.Enforce("bob", "data2", "write"));
+
+            await e.LoadPolicyAsync();
+            Assert.True(e.Enforce("bob", "data2", "write"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void TestFileAdapterRejectsFieldsWithLineBreaks()
     {
         string path = Path.GetTempFileName();

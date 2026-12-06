@@ -294,7 +294,8 @@ public abstract class BaseAdapter
         while (parser.Read())
         {
             string[] tokens = parser.Record;
-            if (tokens is null || tokens.Length is 0)
+            // A line of only spaces or tabs is a blank line, not a policy rule.
+            if (tokens is null || tokens.Length is 0 || tokens.All(string.IsNullOrWhiteSpace))
             {
                 continue;
             }
@@ -359,7 +360,8 @@ public abstract class BaseAdapter
         while (await parser.ReadAsync())
         {
             string[] tokens = parser.Record;
-            if (tokens is null || tokens.Length is 0)
+            // A line of only spaces or tabs is a blank line, not a policy rule.
+            if (tokens is null || tokens.Length is 0 || tokens.All(string.IsNullOrWhiteSpace))
             {
                 continue;
             }
@@ -387,7 +389,8 @@ public abstract class BaseAdapter
         while (await parser.ReadAsync())
         {
             string[] tokens = parser.Record;
-            if (tokens is null || tokens.Length is 0)
+            // A line of only spaces or tabs is a blank line, not a policy rule.
+            if (tokens is null || tokens.Length is 0 || tokens.All(string.IsNullOrWhiteSpace))
             {
                 continue;
             }
