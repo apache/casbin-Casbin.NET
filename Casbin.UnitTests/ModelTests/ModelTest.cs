@@ -15,6 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -65,6 +66,49 @@ public partial class ModelTest
         Assert.True(e.HasPolicy("a", @"\b, c", "read"));
         Assert.True(e.Enforce("a", "b, c", "read"));
         Assert.False(e.Enforce("a, b", "c", "read"));
+    }
+
+    [Fact]
+    public void TestRemovePoliciesMatchesRemovePolicyLoop()
+    {
+        Random random = new(0);
+        List<IPolicyValues> rules = new();
+        for (int i = 0; i < 300; i++)
+        {
+            rules.Add(Policy.CreateValues($"u{random.Next(50)}", $"r{random.Next(20)}"));
+        }
+
+        for (int round = 0; round < 20; round++)
+        {
+            IPolicyStore bulk = TestModelFixture.GetNewTestModel(TestModelFixture.RbacModelText)
+                .PolicyStoreHolder.PolicyStore;
+            IPolicyStore loop = TestModelFixture.GetNewTestModel(TestModelFixture.RbacModelText)
+                .PolicyStoreHolder.PolicyStore;
+            foreach (IPolicyValues rule in rules)
+            {
+                bulk.AddPolicy("g", "g", rule);
+                loop.AddPolicy("g", "g", rule);
+            }
+
+            List<IPolicyValues> victims = new();
+            for (int i = random.Next(60); i >= 0; i--)
+            {
+                victims.Add(rules[random.Next(rules.Count)]);
+            }
+
+            victims.Add(Policy.CreateValues("missing", "rule"));
+            foreach (IPolicyValues victim in victims)
+            {
+                loop.RemovePolicy("g", "g", victim);
+            }
+
+            Assert.True(bulk.RemovePolicies("g", "g", victims));
+            Assert.Equal(loop.GetPolicy("g", "g"), bulk.GetPolicy("g", "g"));
+            foreach (IPolicyValues rule in rules)
+            {
+                Assert.Equal(loop.HasPolicy("g", "g", rule), bulk.HasPolicy("g", "g", rule));
+            }
+        }
     }
 
     [Fact]

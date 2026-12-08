@@ -219,6 +219,52 @@ public partial class DefaultPolicyStore
             return true;
         }
 
+        public void RemovePolicies(IEnumerable<IPolicyValues> valuesList)
+        {
+            Lock.EnterWriteLock();
+            try
+            {
+                HashSet<string> keys = new();
+                foreach (IPolicyValues values in valuesList)
+                {
+                    string key = PolicyValues.ToKey(values);
+                    if (PolicyTextSet.Contains(key))
+                    {
+                        keys.Add(key);
+                    }
+                }
+
+                if (keys.Count is 0)
+                {
+                    return;
+                }
+
+                List<IPolicyValues> policy = Policy;
+                int size = 0;
+                for (int i = 0; i < policy.Count; i++)
+                {
+                    IPolicyValues values = policy[i];
+                    if (keys.Count > 0)
+                    {
+                        string key = PolicyValues.ToKey(values);
+                        if (keys.Remove(key))
+                        {
+                            PolicyTextSet.Remove(key);
+                            continue;
+                        }
+                    }
+
+                    policy[size++] = values;
+                }
+
+                policy.RemoveRange(size, policy.Count - size);
+            }
+            finally
+            {
+                Lock.ExitWriteLock();
+            }
+        }
+
         public void ClearPolicy()
         {
             Interlocked.Exchange(ref Policy, new List<IPolicyValues>());

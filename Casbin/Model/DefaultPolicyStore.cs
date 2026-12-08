@@ -287,12 +287,7 @@ namespace Casbin.Model
                 return true;
             }
 
-            Node node = GetNode(section, policyType);
-            foreach (IPolicyValues values in valuesList)
-            {
-                node.TryRemovePolicy(values);
-            }
-
+            GetNode(section, policyType).RemovePolicies(valuesList);
             return true;
         }
 
