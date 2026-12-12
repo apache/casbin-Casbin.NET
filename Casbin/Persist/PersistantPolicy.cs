@@ -42,6 +42,11 @@ public class PersistPolicy : IPersistPolicy, IReadOnlyPersistPolicy
     public static TPersistPolicy Create<TPersistPolicy>(string type, IPolicyValues values)
         where TPersistPolicy : IPersistPolicy, new()
     {
+        if (string.IsNullOrEmpty(type))
+        {
+            throw new ArgumentException("invalid policy rule: missing policy type", nameof(type));
+        }
+
         string section = type.Substring(0, 1);
         return Create<TPersistPolicy>(section, type, values);
     }

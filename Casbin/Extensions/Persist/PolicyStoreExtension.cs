@@ -15,6 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -62,6 +63,11 @@ public static class PolicyStoreExtension
     public static bool TryLoadPolicyLine(this IPolicyStore store, IReadOnlyList<string> lineTokens)
     {
         string type = lineTokens[0];
+        if (string.IsNullOrEmpty(type))
+        {
+            throw new ArgumentException("invalid policy rule: missing policy type", nameof(lineTokens));
+        }
+
         string section = type.Substring(0, 1);
         IPolicyValues values = Policy.ValuesFrom(lineTokens.Skip(1).ToList());
         return store.AddPolicy(section, type, values);

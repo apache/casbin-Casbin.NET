@@ -216,6 +216,18 @@ public class AdapterTest
     }
 
     [Fact]
+    public void TestTextAdapterRejectsMissingPolicyType()
+    {
+        Enforcer e = new("Examples/basic_model.conf", new TextAdapter("p, alice, data1, read"));
+        Assert.True(e.Enforce("alice", "data1", "read"));
+
+        e.SetAdapter(new TextAdapter("p, alice, data1, read\n, bob, data2, write"));
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => e.LoadPolicy());
+        Assert.Contains("missing policy type", ex.Message);
+        Assert.True(e.Enforce("alice", "data1", "read"));
+    }
+
+    [Fact]
     public async Task TestTextAdapterAsync()
     {
         Enforcer e = new("Examples/basic_model.conf");
