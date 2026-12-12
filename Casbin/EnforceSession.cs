@@ -24,11 +24,13 @@ public ref struct EnforceSession
 {
     internal string ExpressionString { get; set; }
     internal int PolicyIndex { get; set; }
+    internal int PolicyCount { get; set; }
 
     internal bool HasNextPolicy { get; set; }
 
     internal PolicyEffect PolicyEffect { get; set; }
     internal List<PolicyEffect> PolicyEffects { get; set; }
+    internal List<float> PolicyMatches { get; set; }
 
     internal bool Determined { get; private set; }
     internal bool EnforceResult { get; set; }

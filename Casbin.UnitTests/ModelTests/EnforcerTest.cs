@@ -15,9 +15,11 @@
 // specific language governing permissions and limitations
 // under the License.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Casbin.Effect;
 using Casbin.Model;
 using Casbin.Persist;
 using Casbin.Persist.Adapter.File;
@@ -1450,6 +1452,48 @@ m = r.sub == p.sub && (r.act == ""#write"" || r.obj == 'a;b') # comment
         Assert.False(e.Enforce("alice", "a", "read"));
         Assert.False(e.Enforce("alice", "f(x)", "delete"));
         Assert.False(e.Enforce("bob", "f(x)", "read"));
+    }
+
+    private class NonChainEffector : IEffector
+    {
+        private readonly DefaultEffector _effector = new();
+
+        public PolicyEffect MergeEffects(string effectExpression, IReadOnlyList<PolicyEffect> effects,
+            IReadOnlyList<float> results, int policyIndex, int policyCount, out int hitPolicyIndex)
+        {
+            Assert.Equal(policyIndex + 1, effects.Count);
+            Assert.Equal(effects.Count, results.Count);
+            return _effector.MergeEffects(effectExpression, effects, results, policyIndex, policyCount,
+                out hitPolicyIndex);
+        }
+    }
+
+    [Fact]
+    public void TestEnforceWithNonChainEffector()
+    {
+        Func<IModel>[] models =
+        {
+            TestModelFixture.GetBasicTestModel, TestModelFixture.GetNewRbacTestModel,
+            TestModelFixture.GetNewRbacWithDenyTestModel, TestModelFixture.GetNewPriorityTestModel,
+            () => TestModelFixture.GetNewTestModel(TestModelFixture.RbacWithDenyModelText)
+        };
+        string[] subjects = { "alice", "bob", "data2_admin", "nobody" };
+        string[] objects = { "data1", "data2" };
+        string[] actions = { "read", "write" };
+
+        foreach (Func<IModel> model in models)
+        {
+            Enforcer chain = new(model());
+            Enforcer nonChain = new(model()) { Effector = new NonChainEffector() };
+            Assert.True(nonChain.Enforce("anyone", "anything", "any") ==
+                        chain.Enforce("anyone", "anything", "any"));
+            foreach (string sub in subjects)
+            foreach (string obj in objects)
+            foreach (string act in actions)
+            {
+                Assert.Equal(chain.Enforce(sub, obj, act), nonChain.Enforce(sub, obj, act));
+            }
+        }
     }
 
 #if !NET452

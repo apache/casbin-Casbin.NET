@@ -99,6 +99,7 @@ public partial class Enforcer
         }
 
         session.HasNextPolicy = scanner.HasNext();
+        session.PolicyCount = scanner.Count;
         HandleInitialRequest(in context, ref session, in requestValues);
 
         if (session.HasNextPolicy && context.View.HasPolicyParameter
@@ -259,6 +260,7 @@ public partial class Enforcer
         if (session.IsChainEffector is false)
         {
             session.PolicyEffects = new List<PolicyEffect>();
+            session.PolicyMatches = new List<float>();
         }
     }
 
@@ -325,17 +327,15 @@ public partial class Enforcer
         where TRequest : IRequestValues
         where TPolicy : IPolicyValues
     {
-        PolicyEffect nowEffect;
+        PolicyEffect nowEffect = GetEffect(session.ExpressionResult);
+        float match = session.ExpressionResult ? 1 : 0;
         if (session.HasNextPolicy is false)
         {
-            nowEffect = GetEffect(session.ExpressionResult);
-            nowEffect = effector.MergeEffects(context.View.Effect, new[] { nowEffect }, null, 0,
-                0, out _);
-            bool finalResult = nowEffect.ToNullableBool() ?? false;
-            session.DetermineResult(finalResult);
+            nowEffect = effector.MergeEffects(context.View.Effect, new[] { nowEffect }, new[] { match }, 0,
+                1, out _);
+            session.DetermineResult(nowEffect.ToNullableBool() ?? false);
+            return;
         }
-
-        nowEffect = GetEffect(session.ExpressionResult);
 
         if (nowEffect is not PolicyEffect.Indeterminate && context.View.HasEffect)
         {
@@ -348,11 +348,11 @@ public partial class Enforcer
             };
         }
 
-        session.PolicyEffects[session.PolicyIndex] = nowEffect;
+        session.PolicyEffects.Add(nowEffect);
+        session.PolicyMatches.Add(match);
 
-        int policyCount = session.HasNextPolicy ? session.PolicyIndex + 1 : session.PolicyIndex;
-        nowEffect = effector.MergeEffects(context.View.Effect, session.PolicyEffects, null, session.PolicyIndex,
-            policyCount, out int hitPolicyIndex);
+        nowEffect = effector.MergeEffects(context.View.Effect, session.PolicyEffects, session.PolicyMatches,
+            session.PolicyIndex, session.PolicyCount, out int hitPolicyIndex);
 
         if (context.Explain && hitPolicyIndex is not -1)
         {
@@ -363,8 +363,6 @@ public partial class Enforcer
         {
             session.DetermineResult(nowEffect.ToNullableBool() ?? false);
         }
-
-        session.EnforceResult = false;
     }
 
     private static void HandleExpressionResult<TRequest, TPolicy>(
