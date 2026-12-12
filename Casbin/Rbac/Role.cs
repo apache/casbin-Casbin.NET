@@ -65,18 +65,45 @@ namespace Casbin.Rbac
                 return true;
             }
 
-            if (hierarchyLevel <= 0)
+            if (hierarchyLevel <= 0 || _roles.IsValueCreated is false)
             {
                 return false;
             }
 
-            if (_roles.IsValueCreated is false)
+            // Search level by level and visit each role once, so a role reachable through many
+            // paths is not searched again for every path.
+            var visited = new HashSet<Role> { this };
+            var current = new List<Role> { this };
+            for (int level = 0; level < hierarchyLevel && current.Count > 0; level++)
             {
-                return false;
+                var next = new List<Role>();
+                foreach (Role role in current)
+                {
+                    if (role._roles.IsValueCreated is false)
+                    {
+                        continue;
+                    }
+
+                    foreach (Role child in role._roles.Value.Values)
+                    {
+                        if (visited.Add(child) is false)
+                        {
+                            continue;
+                        }
+
+                        if (child.HasDirectRole(name))
+                        {
+                            return true;
+                        }
+
+                        next.Add(child);
+                    }
+                }
+
+                current = next;
             }
 
-            return _roles.Value.Values.Any(role =>
-                role.HasRole(name, hierarchyLevel - 1));
+            return false;
         }
 
         public bool HasDirectRole(string name, Func<string, string, bool> matchingFunc = null)

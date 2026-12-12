@@ -15,8 +15,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Casbin.Functions;
 using Casbin.Rbac;
 using Xunit;
@@ -269,5 +271,32 @@ public class RoleManagerTest
         roleManager.AddLink("/book/*", "book_admin");
 
         Assert.Equal(200, roleManager.GetUsers("/book/*").Count(user => user.StartsWith("/book/")));
+    }
+
+    [Fact]
+    public void TestHasLinkOnDenseRoleGraph()
+    {
+        static DefaultRoleManager CreateDenseRoleManager(int maxHierarchyLevel)
+        {
+            DefaultRoleManager roleManager = new(maxHierarchyLevel);
+            for (int level = 0; level < 12; level++)
+            for (int from = 0; from < 8; from++)
+            for (int to = 0; to < 8; to++)
+            {
+                roleManager.AddLink($"r{level}_{from}", $"r{level + 1}_{to}");
+            }
+
+            return roleManager;
+        }
+
+        DefaultRoleManager roleManager = CreateDenseRoleManager(12);
+        Task<bool> missing = Task.Run(() => roleManager.HasLink("r0_0", "missing"));
+        Assert.True(missing.Wait(TimeSpan.FromSeconds(10)));
+        Assert.False(missing.Result);
+        Assert.True(roleManager.HasLink("r0_0", "r12_7"));
+
+        // r12_7 is 12 links away from r0_0, which a hierarchy level of 11 still reaches.
+        Assert.True(CreateDenseRoleManager(11).HasLink("r0_0", "r12_7"));
+        Assert.False(CreateDenseRoleManager(10).HasLink("r0_0", "r12_7"));
     }
 }
