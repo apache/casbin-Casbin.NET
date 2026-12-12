@@ -119,6 +119,11 @@ public partial class Enforcer
                     session.PolicyIndex = policyIndex;
 
                     HandleBeforeExpression(in context, ref session, in effectChain, in requestValues, policyValues);
+                    if (session.Determined)
+                    {
+                        break;
+                    }
+
                     session.ExpressionResult = expressionHandler.Invoke(in context, session.ExpressionString,
                         in requestValues, in policyValues);
 

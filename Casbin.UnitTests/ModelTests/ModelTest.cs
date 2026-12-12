@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Casbin.Model;
 using Casbin.UnitTests.Fixtures;
@@ -609,6 +610,22 @@ public partial class ModelTest
         // to override group policies again.
         e.AddPolicy("-1", "alice", "data2", "write", "deny");
         Assert.False(e.Enforce("alice", "data2", "write"));
+    }
+
+    [Fact]
+    public void TestPriorityExplicitDenyOverrideModelStopsAtPriorityBoundary()
+    {
+        Enforcer e = new(DefaultModel.CreateFromText(TestModelFixture.PriorityExplicitDenyOverrideModelText));
+
+        e.AddPolicy("1", "alice", "data1", "read", "allow");
+        e.AddPolicy("2", "alice", "data1", "read", "deny");
+        e.AddPolicy("1", "bob", "data1", "read", "deny");
+        e.AddPolicy("2", "bob", "data1", "read", "allow");
+
+        var (allowed, explains) = e.EnforceEx("alice", "data1", "read");
+        Assert.True(allowed);
+        Assert.Equal(new[] { "1, alice, data1, read, allow" }, explains.Select(x => string.Join(", ", x)));
+        Assert.False(e.Enforce("bob", "data1", "read"));
     }
 
     [Fact]
