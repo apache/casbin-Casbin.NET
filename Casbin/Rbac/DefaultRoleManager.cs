@@ -19,6 +19,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace Casbin.Rbac
 {
@@ -31,9 +32,34 @@ namespace Casbin.Rbac
 
         private IEnumerable<string> _cachedAllDomains;
         private readonly ConcurrentDictionary<string, Role> _defaultRoles = new();
+        private Func<string, string, bool> _matchingFunc;
+        private Func<string, string, bool> _domainMatchingFunc;
+        private long _version;
 
-        public Func<string, string, bool> MatchingFunc { get; set; }
-        public Func<string, string, bool> DomainMatchingFunc { get; set; }
+        public Func<string, string, bool> MatchingFunc
+        {
+            get => _matchingFunc;
+            set
+            {
+                _matchingFunc = value;
+                Changed();
+            }
+        }
+
+        public Func<string, string, bool> DomainMatchingFunc
+        {
+            get => _domainMatchingFunc;
+            set
+            {
+                _domainMatchingFunc = value;
+                Changed();
+            }
+        }
+
+        // Version changes whenever HasLink can start returning something different.
+        internal long Version => Interlocked.Read(ref _version);
+
+        private void Changed() => Interlocked.Increment(ref _version);
 
         public bool HasPattern => MatchingFunc is not null;
         public bool HasDomainPattern => DomainMatchingFunc is not null;
@@ -321,6 +347,7 @@ namespace Casbin.Rbac
             domain ??= _defaultDomain;
             _cachedAllDomains = null;
             AddLinkInDomain(name1, name2, domain);
+            Changed();
         }
 
         private void AddLinkInDomain(string name1, string name2, string domain)
@@ -476,6 +503,7 @@ namespace Casbin.Rbac
                 return;
             }
             role1.DeleteRole(role2);
+            Changed();
         }
 
         public virtual void Clear()
@@ -484,6 +512,7 @@ namespace Casbin.Rbac
             _defaultRoles.Clear();
             _allDomains[_defaultDomain] = _defaultRoles;
             _cachedAllDomains = null;
+            Changed();
         }
 
         private IEnumerable<string> GetPatternDomains(string domain)

@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Casbin.Effect;
+using Casbin.Functions;
 using Casbin.Model;
 using Casbin.Persist;
 using Casbin.Persist.Adapter.File;
@@ -1494,6 +1495,28 @@ m = r.sub == p.sub && (r.act == ""#write"" || r.obj == 'a;b') # comment
                 Assert.Equal(chain.Enforce(sub, obj, act), nonChain.Enforce(sub, obj, act));
             }
         }
+    }
+
+    [Fact]
+    public void TestEnforceAfterRoleManagerChanges()
+    {
+        Enforcer e = new(TestModelFixture.GetNewTestModel(TestModelFixture.RbacModelText));
+        e.EnableCache(false);
+        e.AddPolicy("admin", "data1", "read");
+        e.AddGroupingPolicy("user*", "admin");
+        IRoleManager roleManager = e.GetRoleManager("g");
+
+        Assert.False(e.Enforce("alice", "data1", "read"));
+        roleManager.AddLink("alice", "admin");
+        Assert.True(e.Enforce("alice", "data1", "read"));
+        roleManager.DeleteLink("alice", "admin");
+        Assert.False(e.Enforce("alice", "data1", "read"));
+
+        Assert.False(e.Enforce("user1", "data1", "read"));
+        e.AddMatchingFunc(BuiltInFunctions.KeyMatch);
+        Assert.True(e.Enforce("user1", "data1", "read"));
+        roleManager.Clear();
+        Assert.False(e.Enforce("user1", "data1", "read"));
     }
 
 #if !NET452

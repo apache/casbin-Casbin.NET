@@ -19,6 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Casbin.Caching;
 using Casbin.Rbac;
 using DotNet.Globbing;
@@ -351,15 +352,35 @@ namespace Casbin.Functions
         /// <returns>The function.</returns>
         internal static Delegate GenerateGFunction(IRoleManager roleManager, IGFunctionCache cache)
         {
+            // The role manager can change without going through the model, so drop the cached
+            // results whenever its links or matching functions change.
+            var defaultRoleManager = roleManager as DefaultRoleManager;
+            long cachedVersion = defaultRoleManager?.Version ?? 0;
+
             bool GFunction(string name1, string name2, string domain = null)
             {
+                long version = 0;
+                if (defaultRoleManager is not null)
+                {
+                    version = defaultRoleManager.Version;
+                    if (version != Interlocked.Read(ref cachedVersion))
+                    {
+                        cache.Clear();
+                        Interlocked.Exchange(ref cachedVersion, version);
+                    }
+                }
+
                 if (cache.TryGet(name1, name2, out bool result, domain))
                 {
                     return result;
                 }
 
                 result = roleManager.HasLink(name1, name2, domain);
-                cache.Set(name1, name2, result, domain);
+                if (defaultRoleManager is null || defaultRoleManager.Version == version)
+                {
+                    cache.Set(name1, name2, result, domain);
+                }
+
                 return result;
             }
 
