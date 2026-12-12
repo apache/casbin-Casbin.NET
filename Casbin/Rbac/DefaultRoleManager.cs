@@ -385,7 +385,7 @@ namespace Casbin.Rbac
                 string name = role.Key;
                 if (name == name1 || name == name2)
                 {
-                    return;
+                    continue;
                 }
                 if (MatchingFunc(name, name1) || MatchingFunc(name1, name))
                 {

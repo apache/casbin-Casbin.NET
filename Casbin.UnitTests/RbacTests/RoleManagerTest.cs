@@ -16,6 +16,7 @@
 // under the License.
 
 using System.Collections.Generic;
+using System.Linq;
 using Casbin.Functions;
 using Casbin.Rbac;
 using Xunit;
@@ -253,5 +254,20 @@ public class RoleManagerTest
 
         Assert.True(roleManager.HasLink("/book/1", "book_group", "domain1"));
         Assert.True(roleManager.HasLink("/book/2", "book_group", "domain1"));
+    }
+
+    [Fact]
+    public void TestAddLinkMatchesEveryExistingRole()
+    {
+        DefaultRoleManager roleManager = new(10);
+        roleManager.AddMatchingFunc(BuiltInFunctions.KeyMatch);
+        for (int i = 0; i < 200; i++)
+        {
+            roleManager.AddLink($"/book/{i}", "reader");
+        }
+
+        roleManager.AddLink("/book/*", "book_admin");
+
+        Assert.Equal(200, roleManager.GetUsers("/book/*").Count(user => user.StartsWith("/book/")));
     }
 }
