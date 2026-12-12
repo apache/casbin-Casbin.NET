@@ -91,17 +91,17 @@ internal class ExpressionHandler : IExpressionHandler
     {
         if (context.View.SupportGeneric is false)
         {
-            if (_cachePool.TryGetFunc(expressionString,
-                    out Func<IRequestValues, IPolicyValues, bool> func))
-            {
-                return func(request, policy);
-            }
-
-            func = CompileExpression<IRequestValues, IPolicyValues>(in context, expressionString);
-            _cachePool.SetFunc(expressionString, func);
-            return func(request, policy);
+            return InvokeCompiled<IRequestValues, IPolicyValues>(in context, expressionString, request, policy);
         }
 
+        return InvokeCompiled(in context, expressionString, in request, in policy);
+    }
+
+    private bool InvokeCompiled<TRequest, TPolicy>(in EnforceContext context, string expressionString,
+        in TRequest request, in TPolicy policy)
+        where TRequest : IRequestValues
+        where TPolicy : IPolicyValues
+    {
         if (_cachePool.TryGetFunc(expressionString, out Func<TRequest, TPolicy, bool> genericFunc))
         {
             return genericFunc is not null && genericFunc(request, policy);

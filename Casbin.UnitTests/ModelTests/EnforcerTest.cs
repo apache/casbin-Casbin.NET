@@ -1570,6 +1570,29 @@ m = r.v0 == p.v0 && r.v1 == p.v1"));
         Assert.Contains(logger.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
     }
 
+    [Fact]
+    public void TestExpressionHandlerLogsWarningOnInvalidExpressionOnNonGenericPath()
+    {
+        string tokens = string.Join(", ", Enumerable.Range(0, 15).Select(i => $"v{i}"));
+        var logger = new MockLogger<Enforcer>(_testOutputHelper);
+        Enforcer e = new(DefaultModel.CreateFromText($@"
+[request_definition]
+r = {tokens}
+[policy_definition]
+p = {tokens}
+[policy_effect]
+e = some(where (p.eft == allow))
+[matchers]
+m = r.v0 == p.v0")) { Logger = logger };
+        string[] rule = Enumerable.Range(0, 15).Select(i => $"value{i}").ToArray();
+        e.AddPolicy(rule);
+
+        Assert.True(e.Enforce(rule));
+        Assert.False(e.EnforceWithMatcher("r.v0 == p.v0 && this_is_not_valid!!!", rule));
+        Assert.Contains(logger.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.False(e.EnforceWithMatcher("r.v0 == p.v0 && this_is_not_valid!!!", rule));
+    }
+
     #endregion
 #endif
 }
