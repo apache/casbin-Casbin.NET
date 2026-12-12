@@ -22,6 +22,8 @@ public ref struct PolicyScanner
     private DefaultPolicyStore.Iterator _iterator;
     internal PolicyScanner(DefaultPolicyStore.Iterator iterator) => _iterator = iterator;
 
+    internal DefaultPolicyStore.Node Node => _iterator.Node;
+
     public bool HasNext() => _iterator.HasNext();
 
     public bool GetNext(out IPolicyValues outValues)
@@ -44,6 +46,8 @@ public ref struct PolicyScanner<TRequest> where TRequest : IRequestValues
         _scanner = scanner;
         _request = request;
     }
+
+    internal DefaultPolicyStore.Node Node => _scanner.Node;
 
     public bool HasNext() => _scanner.HasNext();
 

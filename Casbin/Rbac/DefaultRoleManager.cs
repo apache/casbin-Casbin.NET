@@ -244,6 +244,78 @@ namespace Casbin.Rbac
             return false;
         }
 
+        /// <summary>
+        /// Gets name and every role that name inherits, that is, exactly the names n for which
+        /// HasLink(name, n, domain) is true, without creating any role. Returns null when a
+        /// matching function is set, because HasLink then also holds for names that only match a pattern.
+        /// </summary>
+        internal List<string> GetLinkedRoles(string name, string domain = null)
+        {
+            if (HasPattern)
+            {
+                return null;
+            }
+
+            var linkedRoles = new List<string> { name };
+            var names = new HashSet<string> { name };
+            domain ??= _defaultDomain;
+            if (HasDomainPattern is false)
+            {
+                AddLinkedRolesInDomain(name, domain, linkedRoles, names);
+                return linkedRoles;
+            }
+
+            foreach (string matchDomain in GetPatternDomains(domain))
+            {
+                AddLinkedRolesInDomain(name, matchDomain, linkedRoles, names);
+            }
+            return linkedRoles;
+        }
+
+        private void AddLinkedRolesInDomain(string name, string domain, List<string> linkedRoles,
+            HashSet<string> names)
+        {
+            ConcurrentDictionary<string, Role> roles;
+            if (domain == _defaultDomain)
+            {
+                roles = _defaultRoles;
+            }
+            else if (_allDomains.TryGetValue(domain, out roles) is false)
+            {
+                return;
+            }
+
+            if (roles.TryGetValue(name, out Role role) is false)
+            {
+                return;
+            }
+
+            // Role.HasRole checks the direct roles and then recurses maxHierarchyLevel more times.
+            int maxDepth = Math.Max(_maxHierarchyLevel, 0) + 1;
+            var visited = new HashSet<Role> { role };
+            var current = new List<Role> { role };
+            for (int depth = 0; depth < maxDepth && current.Count > 0; depth++)
+            {
+                var next = new List<Role>();
+                foreach (Role r in current)
+                {
+                    foreach (KeyValuePair<string, Role> pair in r.GetDirectRoles())
+                    {
+                        if (names.Add(pair.Key))
+                        {
+                            linkedRoles.Add(pair.Key);
+                        }
+
+                        if (visited.Add(pair.Value))
+                        {
+                            next.Add(pair.Value);
+                        }
+                    }
+                }
+                current = next;
+            }
+        }
+
         public virtual void AddLink(string name1, string name2, string domain = null)
         {
             domain ??= _defaultDomain;

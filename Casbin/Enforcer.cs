@@ -79,6 +79,9 @@ namespace Casbin
         }
 
         private long _cacheVersion;
+        private readonly MatcherIndex _matcherIndex = new();
+
+        internal bool DisableMatcherIndex { get; set; }
 
         #region Options
 
@@ -113,6 +116,7 @@ namespace Casbin
             set
             {
                 _model = value;
+                _matcherIndex.Clear();
 #if !NET452
                 if (value?.ExpressionHandler is ExpressionHandler exprHandler)
                 {

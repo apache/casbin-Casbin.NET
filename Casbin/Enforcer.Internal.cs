@@ -101,6 +101,13 @@ public partial class Enforcer
         session.HasNextPolicy = scanner.HasNext();
         HandleInitialRequest(in context, ref session, in requestValues);
 
+        if (session.HasNextPolicy && context.View.HasPolicyParameter
+                                  && TryEnforceCandidates<TRequest, TPolicy>(in context, ref session,
+                                      ref effectChain, in requestValues, scanner.Node))
+        {
+            return session.EnforceResult;
+        }
+
         if (session.HasNextPolicy && context.View.HasPolicyParameter)
         {
             try
@@ -156,6 +163,79 @@ public partial class Enforcer
         }
 
         return session.EnforceResult;
+    }
+
+    // TryEnforceCandidates evaluates only the rules that the matcher index finds for the request.
+    // The rules left out cannot match, and a rule that does not match leaves the effect chain as it
+    // is, so the chain reaches the same decision as if it scanned every rule.
+    private bool TryEnforceCandidates<TRequest, TPolicy>(in EnforceContext context, ref EnforceSession session,
+        ref EffectChain effectChain, in TRequest requestValues, DefaultPolicyStore.Node node)
+        where TRequest : IRequestValues
+        where TPolicy : IPolicyValues
+    {
+        if (DisableMatcherIndex || node is null || session.IsChainEffector is false
+            || Effector?.GetType() != typeof(DefaultEffector) || MatcherIndex.SupportsView(context.View) is false
+            || node.Policy.Count < MatcherIndex.MinPolicySize)
+        {
+            return false;
+        }
+
+        bool locked = false;
+        if (node.Lock.IsReadLockHeld is false)
+        {
+            node.Lock.EnterReadLock();
+            locked = true;
+        }
+
+        try
+        {
+            List<IPolicyValues> policy = node.Policy;
+            if (policy.Count < MatcherIndex.MinPolicySize)
+            {
+                return false;
+            }
+
+            int[] candidates = _matcherIndex.GetCandidates<TRequest, TPolicy>(Model, context.View,
+                in requestValues, node, policy);
+            if (candidates is null)
+            {
+                return false;
+            }
+
+            if (candidates.Length is 0)
+            {
+                session.ExpressionResult = false;
+                HandleExpressionResult(in context, ref session, ref effectChain, in requestValues,
+                    DummyPolicyValues.Empty);
+                return true;
+            }
+
+            IExpressionHandler expressionHandler = Model.ExpressionHandler;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                TPolicy policyValues = (TPolicy)policy[candidates[i]];
+                session.PolicyIndex = i;
+
+                HandleBeforeExpression(in context, ref session, in effectChain, in requestValues, policyValues);
+                session.ExpressionResult = expressionHandler.Invoke(in context, session.ExpressionString,
+                    in requestValues, in policyValues);
+                HandleExpressionResult(in context, ref session, ref effectChain, in requestValues, policyValues);
+
+                if (session.Determined)
+                {
+                    break;
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            if (locked)
+            {
+                node.Lock.ExitReadLock();
+            }
+        }
     }
 
     private static void HandleInitialRequest<TRequest>(

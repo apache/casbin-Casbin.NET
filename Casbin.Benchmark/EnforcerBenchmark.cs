@@ -235,7 +235,7 @@ namespace Casbin.Benchmark
 
         private void GlobalSetupForRbacModelWithScale(int groupCount, int userCount)
         {
-            GlobalSetupForRbacModel();
+            GlobalSetupFromFile("rbac_model.conf");
             var policyList = new List<List<string>>();
             for (int i = 0; i < groupCount; i++)
             {

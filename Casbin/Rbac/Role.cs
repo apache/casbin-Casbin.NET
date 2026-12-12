@@ -106,5 +106,10 @@ namespace Casbin.Rbac
         {
             return _roles.IsValueCreated ? _roles.Value.Keys : Enumerable.Empty<string>();
         }
+
+        internal IEnumerable<KeyValuePair<string, Role>> GetDirectRoles()
+        {
+            return _roles.IsValueCreated ? _roles.Value : Enumerable.Empty<KeyValuePair<string, Role>>();
+        }
     }
 }

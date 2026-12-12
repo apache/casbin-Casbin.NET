@@ -32,6 +32,8 @@ public partial class DefaultPolicyStore
             _size = node.Policy.Count;
         }
 
+        internal Node Node => _node;
+
         public bool HasNext() => _index < _size;
 
         public bool GetNext(out IPolicyValues values)

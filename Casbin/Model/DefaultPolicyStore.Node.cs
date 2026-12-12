@@ -34,6 +34,10 @@ public partial class DefaultPolicyStore
         public ReaderWriterLockSlim Lock { get; } = new();
         public int RequiredValuesCount => _assertion.Tokens.Count;
 
+        private long _version;
+        private ValueIndex[] _valueIndexes;
+        private readonly object _valueIndexLock = new();
+
         public Iterator Iterate() => new(this);
 
         public IEnumerable<IPolicyValues> GetPolicy()
@@ -48,8 +52,12 @@ public partial class DefaultPolicyStore
             return policyList;
         }
 
-        public IReadOnlyList<IPolicyValues> SetPolicy(List<IPolicyValues> valuesList) =>
-            Interlocked.Exchange(ref Policy, valuesList);
+        public IReadOnlyList<IPolicyValues> SetPolicy(List<IPolicyValues> valuesList)
+        {
+            List<IPolicyValues> oldPolicy = Interlocked.Exchange(ref Policy, valuesList);
+            Changed();
+            return oldPolicy;
+        }
 
         public bool ContainsPolicy(IPolicyValues values)
         {
@@ -96,6 +104,7 @@ public partial class DefaultPolicyStore
             {
                 Policy.Add(values);
                 PolicyTextSet.Add(PolicyValues.ToKey(values));
+                Changed();
             }
             finally
             {
@@ -132,6 +141,7 @@ public partial class DefaultPolicyStore
                     Policy.Insert(i, newValues);
                     PolicyTextSet.Remove(PolicyValues.ToKey(oldValues));
                     PolicyTextSet.Add(PolicyValues.ToKey(newValues));
+                    Changed();
                     return true;
                 }
             }
@@ -179,6 +189,8 @@ public partial class DefaultPolicyStore
                     Policy[indexes[i]] = newValuesList[i];
                     PolicyTextSet.Add(PolicyValues.ToKey(newValuesList[i]));
                 }
+
+                Changed();
             }
             finally
             {
@@ -208,6 +220,7 @@ public partial class DefaultPolicyStore
 
                     Policy.RemoveAt(i);
                     PolicyTextSet.Remove(PolicyValues.ToKey(values));
+                    Changed();
                     return true;
                 }
             }
@@ -258,6 +271,7 @@ public partial class DefaultPolicyStore
                 }
 
                 policy.RemoveRange(size, policy.Count - size);
+                Changed();
             }
             finally
             {
@@ -269,6 +283,7 @@ public partial class DefaultPolicyStore
         {
             Interlocked.Exchange(ref Policy, new List<IPolicyValues>());
             PolicyTextSet.Clear();
+            Changed();
         }
 
         private bool TrySortPoliciesByPriority()
@@ -296,6 +311,7 @@ public partial class DefaultPolicyStore
             try
             {
                 Policy.Sort(PolicyComparison);
+                Changed();
             }
             finally
             {
@@ -337,6 +353,7 @@ public partial class DefaultPolicyStore
             try
             {
                 Policy.Sort(PolicyComparison);
+                Changed();
             }
             finally
             {
@@ -364,6 +381,7 @@ public partial class DefaultPolicyStore
                 int lastIndex = Policy.FindLastIndex(LastLessOrEqualPriority);
                 Policy.Insert(lastIndex + 1, values);
                 PolicyTextSet.Add(PolicyValues.ToKey(values));
+                Changed();
             }
             finally
             {
@@ -399,6 +417,7 @@ public partial class DefaultPolicyStore
             try
             {
                 Policy.Sort(PolicyComparison);
+                Changed();
             }
             finally
             {
@@ -435,6 +454,7 @@ public partial class DefaultPolicyStore
                 List<IPolicyValues> sortedPolicy = Policy.OrderByDescending(GetSubjectLevel).ToList();
                 Policy.Clear();
                 Policy.AddRange(sortedPolicy);
+                Changed();
             }
             finally
             {
@@ -442,6 +462,105 @@ public partial class DefaultPolicyStore
             }
 
             return true;
+        }
+
+        private void Changed() => Interlocked.Increment(ref _version);
+
+        /// <summary>
+        /// Gets the positions in policy of the rules holding each value of the field, in policy order.
+        /// Returns null when a rule does not fit the policy definition, so that the enforcer evaluates
+        /// every rule and reports the error as before. The caller must hold the read lock.
+        /// </summary>
+        internal Dictionary<string, int[]> GetValueIndex<TPolicy>(List<IPolicyValues> policy, int field)
+            where TPolicy : IPolicyValues
+        {
+            long version = Interlocked.Read(ref _version);
+            ValueIndex index = GetCurrentValueIndex(policy, field, version);
+            if (index is not null)
+            {
+                return index.Buckets;
+            }
+
+            lock (_valueIndexLock)
+            {
+                index = GetCurrentValueIndex(policy, field, version);
+                if (index is not null)
+                {
+                    return index.Buckets;
+                }
+
+                index = new ValueIndex(policy, version, BuildValueIndex<TPolicy>(policy, field));
+                ValueIndex[] indexes = _valueIndexes ?? new ValueIndex[RequiredValuesCount];
+                Volatile.Write(ref indexes[field], index);
+                Volatile.Write(ref _valueIndexes, indexes);
+                return index.Buckets;
+            }
+        }
+
+        private ValueIndex GetCurrentValueIndex(List<IPolicyValues> policy, int field, long version)
+        {
+            ValueIndex[] indexes = Volatile.Read(ref _valueIndexes);
+            if (indexes is null || field >= indexes.Length)
+            {
+                return null;
+            }
+
+            ValueIndex index = Volatile.Read(ref indexes[field]);
+            return index is not null && index.Policy == policy && index.Version == version
+                   && index.Count == policy.Count
+                ? index
+                : null;
+        }
+
+        private Dictionary<string, int[]> BuildValueIndex<TPolicy>(List<IPolicyValues> policy, int field)
+            where TPolicy : IPolicyValues
+        {
+            int requiredCount = RequiredValuesCount;
+            var lists = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            for (int i = 0; i < policy.Count; i++)
+            {
+                IPolicyValues values = policy[i];
+                if (values is not TPolicy || values.Count != requiredCount)
+                {
+                    return null;
+                }
+
+                string value = values[field];
+                if (value is null)
+                {
+                    return null;
+                }
+
+                if (lists.TryGetValue(value, out List<int> list) is false)
+                {
+                    list = new List<int>();
+                    lists[value] = list;
+                }
+                list.Add(i);
+            }
+
+            var buckets = new Dictionary<string, int[]>(lists.Count, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, List<int>> pair in lists)
+            {
+                buckets[pair.Key] = pair.Value.ToArray();
+            }
+            return buckets;
+        }
+
+        private sealed class ValueIndex
+        {
+            internal ValueIndex(List<IPolicyValues> policy, long version, Dictionary<string, int[]> buckets)
+            {
+                Policy = policy;
+                Version = version;
+                Count = policy.Count;
+                Buckets = buckets;
+            }
+
+            internal List<IPolicyValues> Policy { get; }
+            internal long Version { get; }
+            internal int Count { get; }
+            internal Dictionary<string, int[]> Buckets { get; }
         }
     }
 }
