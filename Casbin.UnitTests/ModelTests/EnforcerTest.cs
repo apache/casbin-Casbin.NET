@@ -1544,6 +1544,26 @@ m = r.v0 == p.v0 && r.v1 == p.v1"));
         Assert.Null(Request.CreateValues<string, string>(null, "value1")[0]);
     }
 
+    [Fact]
+    public void TestEnforceWithMatcherWithoutPolicyOnNonGenericPath()
+    {
+        string tokens = string.Join(", ", Enumerable.Range(0, 15).Select(i => $"v{i}"));
+        Enforcer e = new(DefaultModel.CreateFromText($@"
+[request_definition]
+r = {tokens}
+[policy_definition]
+p = {tokens}
+[policy_effect]
+e = some(where (p.eft == allow))
+[matchers]
+m = r.v0 == p.v0"));
+        string[] rule = Enumerable.Range(0, 15).Select(i => $"value{i}").ToArray();
+        e.AddPolicy(rule);
+
+        Assert.True(e.EnforceWithMatcher("r.v0 == \"value0\"", rule));
+        Assert.False(e.EnforceWithMatcher("r.v0 == \"other\"", rule));
+    }
+
 #if !NET452
     #region ExpressionHandler Tests
 

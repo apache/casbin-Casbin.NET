@@ -282,7 +282,9 @@ public partial class Enforcer
             return;
         }
 
-        if (policyTokenCount > policy.Count)
+        // A matcher that does not use the policy is evaluated once against an empty placeholder rule,
+        // which has no fields to check.
+        if (context.View.HasPolicyParameter && policyTokenCount > policy.Count)
         {
             throw new ArgumentException(
                 $"Invalid policy size: expected {policyTokenCount} at least, got {policy.Count}.");
