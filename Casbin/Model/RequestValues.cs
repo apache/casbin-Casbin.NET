@@ -35,7 +35,7 @@ public struct RequestValues : IRequestValues
 
     internal static string ToStringValue<T>(T value)
     {
-        return value as string ?? value.ToString();
+        return value is null ? null : value as string ?? value.ToString();
     }
 }
 

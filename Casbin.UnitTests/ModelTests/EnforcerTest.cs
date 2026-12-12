@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Casbin.Effect;
 using Casbin.Functions;
@@ -1517,6 +1518,30 @@ m = r.sub == p.sub && (r.act == ""#write"" || r.obj == 'a;b') # comment
         Assert.True(e.Enforce("user1", "data1", "read"));
         roleManager.Clear();
         Assert.False(e.Enforce("user1", "data1", "read"));
+    }
+
+    [Fact]
+    public void TestEnforceWithNullRequestValueOnNonGenericPath()
+    {
+        string tokens = string.Join(", ", Enumerable.Range(0, 15).Select(i => $"v{i}"));
+        Enforcer e = new(DefaultModel.CreateFromText($@"
+[request_definition]
+r = {tokens}
+[policy_definition]
+p = {tokens}
+[policy_effect]
+e = some(where (p.eft == allow))
+[matchers]
+m = r.v0 == p.v0 && r.v1 == p.v1"));
+        string[] rule = Enumerable.Range(0, 15).Select(i => $"value{i}").ToArray();
+        e.AddPolicy(rule);
+
+        Assert.True(e.Enforce(rule));
+        string[] request = (string[])rule.Clone();
+        request[0] = null;
+        Assert.False(e.Enforce(request));
+        Assert.Null(Request.CreateValues(request)[0]);
+        Assert.Null(Request.CreateValues<string, string>(null, "value1")[0]);
     }
 
 #if !NET452
