@@ -136,33 +136,12 @@ namespace Casbin.Model
                 return null;
             }
 
-            var newPolicy = new List<IPolicyValues>();
-            List<IPolicyValues> effectPolicies = null;
-
-            Node node = GetNode(section, policyType);
-            foreach (IPolicyValues values in node.GetPolicy())
-            {
-                // Matched means all the fieldValue equals rule[fieldIndex + i].
-                // when fieldValue is empty, this field will skip equals check.
-                bool matched = !fieldValues.Where((fieldValue, i) =>
-                        !string.IsNullOrWhiteSpace(fieldValue) &&
-                        !values[fieldIndex + i].Equals(fieldValue))
-                    .Any();
-
-                if (matched)
-                {
-                    effectPolicies ??= new List<IPolicyValues>();
-                    effectPolicies.Add(values);
-                    node.PolicyTextSet.Remove(PolicyValues.ToKey(values));
-                }
-                else
-                {
-                    newPolicy.Add(values);
-                }
-            }
-
-            node.SetPolicy(newPolicy);
-            return effectPolicies;
+            // Matched means all the fieldValue equals rule[fieldIndex + i].
+            // when fieldValue is empty, this field will skip equals check.
+            return GetNode(section, policyType).RemoveFilteredPolicy(values => !fieldValues.Where((fieldValue, i) =>
+                    !string.IsNullOrWhiteSpace(fieldValue) &&
+                    !values[fieldIndex + i].Equals(fieldValue))
+                .Any());
         }
 
         public bool SortPolicyByPriority(string section, string policyType)

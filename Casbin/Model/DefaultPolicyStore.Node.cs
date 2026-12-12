@@ -54,9 +54,58 @@ public partial class DefaultPolicyStore
 
         public IReadOnlyList<IPolicyValues> SetPolicy(List<IPolicyValues> valuesList)
         {
-            List<IPolicyValues> oldPolicy = Interlocked.Exchange(ref Policy, valuesList);
-            Changed();
-            return oldPolicy;
+            Lock.EnterWriteLock();
+            try
+            {
+                List<IPolicyValues> oldPolicy = Policy;
+                Policy = valuesList;
+                PolicyTextSet.Clear();
+                foreach (IPolicyValues values in valuesList)
+                {
+                    PolicyTextSet.Add(PolicyValues.ToKey(values));
+                }
+
+                Changed();
+                return oldPolicy;
+            }
+            finally
+            {
+                Lock.ExitWriteLock();
+            }
+        }
+
+        public List<IPolicyValues> RemoveFilteredPolicy(Func<IPolicyValues, bool> match)
+        {
+            Lock.EnterWriteLock();
+            try
+            {
+                var newPolicy = new List<IPolicyValues>();
+                List<IPolicyValues> removed = null;
+                foreach (IPolicyValues values in Policy)
+                {
+                    if (match(values) is false)
+                    {
+                        newPolicy.Add(values);
+                        continue;
+                    }
+
+                    removed ??= new List<IPolicyValues>();
+                    removed.Add(values);
+                    PolicyTextSet.Remove(PolicyValues.ToKey(values));
+                }
+
+                if (removed is not null)
+                {
+                    Policy = newPolicy;
+                    Changed();
+                }
+
+                return removed;
+            }
+            finally
+            {
+                Lock.ExitWriteLock();
+            }
         }
 
         public bool ContainsPolicy(IPolicyValues values)
@@ -281,9 +330,17 @@ public partial class DefaultPolicyStore
 
         public void ClearPolicy()
         {
-            Interlocked.Exchange(ref Policy, new List<IPolicyValues>());
-            PolicyTextSet.Clear();
-            Changed();
+            Lock.EnterWriteLock();
+            try
+            {
+                Policy = new List<IPolicyValues>();
+                PolicyTextSet.Clear();
+                Changed();
+            }
+            finally
+            {
+                Lock.ExitWriteLock();
+            }
         }
 
         private bool TrySortPoliciesByPriority()

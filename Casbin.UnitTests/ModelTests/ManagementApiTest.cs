@@ -711,4 +711,44 @@ public class ManagementApiTest
             }
         ));
     }
+
+    [Fact]
+    public void TestClearAndRemoveFilteredPolicyWaitForEnforce()
+    {
+        Enforcer e = new(TestModelFixture.GetBasicTestModel());
+        IPolicyStore store = e.Model.PolicyStoreHolder.PolicyStore;
+
+        PolicyScanner scanner = store.Scan(PermConstants.Section.PolicySection, PermConstants.DefaultPolicyType);
+        Assert.True(scanner.GetNext(out IPolicyValues first));
+        Task clear = Task.Run(() => store.RemoveFilteredPolicy(PermConstants.Section.PolicySection,
+            PermConstants.DefaultPolicyType, 0, Policy.CreateValues("alice")));
+        Assert.False(clear.Wait(200));
+        Assert.True(scanner.GetNext(out IPolicyValues second));
+        scanner.Interrupt();
+        Assert.True(clear.Wait(5000));
+        Assert.Equal("alice", first[0]);
+        Assert.Equal("bob", second[0]);
+        Assert.False(e.HasPolicy("alice", "data1", "read"));
+
+        scanner = store.Scan(PermConstants.Section.PolicySection, PermConstants.DefaultPolicyType);
+        Assert.True(scanner.GetNext(out _));
+        clear = Task.Run(() => store.ClearPolicy());
+        Assert.False(clear.Wait(200));
+        scanner.Interrupt();
+        Assert.True(clear.Wait(5000));
+        Assert.False(e.HasPolicy("bob", "data2", "write"));
+    }
+
+    [Fact]
+    public void TestScanKeepsPolicyWhenClearedBeforeFirstRule()
+    {
+        Enforcer e = new(TestModelFixture.GetBasicTestModel());
+        IPolicyStore store = e.Model.PolicyStoreHolder.PolicyStore;
+
+        PolicyScanner scanner = store.Scan(PermConstants.Section.PolicySection, PermConstants.DefaultPolicyType);
+        store.ClearPolicy();
+        Assert.True(scanner.GetNext(out IPolicyValues values));
+        Assert.Equal("alice", values[0]);
+        scanner.Interrupt();
+    }
 }

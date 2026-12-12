@@ -15,6 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+using System.Collections.Generic;
+
 namespace Casbin.Model;
 
 public partial class DefaultPolicyStore
@@ -24,12 +26,14 @@ public partial class DefaultPolicyStore
         private int _index;
         private readonly int _size;
         private readonly Node _node;
+        private readonly List<IPolicyValues> _policy;
 
         internal Iterator(Node node)
         {
             _node = node;
             _index = 0;
-            _size = node.Policy.Count;
+            _policy = node.Policy;
+            _size = _policy.Count;
         }
 
         internal Node Node => _node;
@@ -51,9 +55,9 @@ public partial class DefaultPolicyStore
                 _node.Lock.EnterReadLock();
             }
 
-            if (_index < _size)
+            if (_index < _size && _index < _policy.Count)
             {
-                values = _node.Policy[_index++];
+                values = _policy[_index++];
                 return true;
             }
 
