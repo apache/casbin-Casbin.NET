@@ -419,7 +419,7 @@ namespace Casbin.Rbac
                     if (matchingDomain.TryGetValue(role.Name, out var matchingRole) && role != matchingRole)
                     {
                         matchingRole.AddRole(role);
-                    };
+                    }
                     continue;
                 }
 
@@ -459,7 +459,7 @@ namespace Casbin.Rbac
                     if (matchingDomain.TryGetValue(role.Name, out var matchingRole) && role != matchingRole)
                     {
                         role.AddRole(matchingRole);
-                    };
+                    }
                     continue;
                 }
 
