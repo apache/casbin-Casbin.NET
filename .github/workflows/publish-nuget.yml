@@ -1,0 +1,165 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# After both votes and ASF promotion, run once without upload inputs.
+# Review the output and test a clean consumer before a second, explicit dispatch.
+name: Publish approved NuGet package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Final version (X.Y.Z)
+        required: true
+        type: string
+      source_sha512:
+        description: SHA-512 of the signed source approved in the vote
+        required: true
+        type: string
+      reviewed_run:
+        description: For upload only, the successful preparation run ID
+        type: string
+      package_sha512:
+        description: For upload only, SHA-512 of the inspected main nupkg
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  SOURCE_SHA512: ${{ inputs.source_sha512 }}
+
+jobs:
+  verify:
+    if: github.repository == 'apache/casbin-Casbin.NET' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: Verify approved ASF source and final tag
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          [[ "$SOURCE_SHA512" =~ ^[a-f0-9]{128}$ ]]
+          base=https://downloads.apache.org/incubator/casbin
+          archive="apache-casbin-net-$VERSION-incubating-src.tar.gz"
+          url="$base/casbin-net-$VERSION-incubating/$archive"
+          curl -fsS --retry 3 "$url" -o "$archive"
+          echo "$SOURCE_SHA512  $archive" | sha512sum -c -
+          curl -fsS --retry 3 "$url.asc" -o "$archive.asc"
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          curl -fsS --retry 3 "$base/KEYS" | gpg --batch --import
+          gpg --batch --verify "$archive.asc" "$archive"
+          gzip -dc "$archive" > source.tar
+          commit=$(git get-tar-commit-id < source.tar)
+          [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
+          tag="refs/tags/v$VERSION"
+          git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" "$tag" "$tag^{}" > tags
+          [[ "$(tail -1 tags | cut -f1)" == "$commit" ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  prepare:
+    needs: verify
+    if: inputs.reviewed_run == '' && inputs.package_sha512 == ''
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 9.0.320
+      - name: Pack the main NuGet package from the verified source
+        shell: pwsh
+        env:
+          COMMIT: ${{ needs.verify.outputs.commit }}
+        run: |
+          $name = "apache-casbin-net-$env:VERSION-incubating-src"
+          $url = "https://downloads.apache.org/incubator/casbin/casbin-net-$env:VERSION-incubating"
+          Invoke-WebRequest "$url/$name.tar.gz" -OutFile source.tar.gz
+          if ((Get-FileHash source.tar.gz -Algorithm SHA512).Hash -ne $env:SOURCE_SHA512) {
+            throw "Source digest mismatch"
+          }
+          tar -xzf source.tar.gz
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Select the reviewed SDK even when newer SDKs are preinstalled.
+          Set-Content global.json '{"sdk":{"version":"9.0.320","rollForward":"disable"}}'
+          $root = (Resolve-Path $name).Path
+          dotnet pack "$name/Casbin/Casbin.csproj" -c Release -o out `
+            "-p:RepositoryCommit=$env:COMMIT" "-p:SourceRevisionId=$env:COMMIT" `
+            "-p:PathMap=$root=/_/src"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = "out/Casbin.NET.$env:VERSION.nupkg"
+          (Get-FileHash $package -Algorithm SHA512).Hash.ToLowerInvariant()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nuget-${{ inputs.version }}-${{ needs.verify.outputs.commit }}
+          path: out/Casbin.NET.${{ inputs.version }}.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: verify
+    if: inputs.reviewed_run != '' || inputs.package_sha512 != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Fetch the reviewed artifact from this workflow without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.reviewed_run }}
+          DIGEST: ${{ inputs.package_sha512 }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[1-9][0-9]*$ && "$DIGEST" =~ ^[a-f0-9]{128}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e --arg sha "$GITHUB_SHA" '
+            .event == "workflow_dispatch" and .conclusion == "success" and
+            .head_branch == "master" and .head_sha == $sha and
+            .path == ".github/workflows/publish-nuget.yml"'
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "nuget-$VERSION-$COMMIT" -D out
+          echo "$DIGEST  out/Casbin.NET.$VERSION.nupkg" | sha512sum -c -
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+          version = os.environ["VERSION"]
+          with zipfile.ZipFile(f"out/Casbin.NET.{version}.nupkg") as package:
+              metadata = ET.fromstring(package.read("Casbin.NET.nuspec")).find("{*}metadata")
+              if (metadata.findtext("{*}id") != "Casbin.NET"
+                      or metadata.findtext("{*}version") != version
+                      or metadata.find("{*}repository").get("commit") != os.environ["COMMIT"]):
+                  raise SystemExit("Unexpected NuGet package identity or source commit")
+          PY
+          curl -fsS --location --proto-redir '=https' --retry 3 https://api.nuget.org/v3-flatcontainer/casbin.net/index.json |
+            jq -e --arg v "$VERSION" '(.versions | type == "array") and (.versions | index($v) == null)'
+      - name: Publish only the reviewed package
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          : "${NUGET_API_KEY:?NuGet publishing key is unavailable}"
+          dotnet nuget push "out/Casbin.NET.$VERSION.nupkg" --no-symbols \
+            --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
