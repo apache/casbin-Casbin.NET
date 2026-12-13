@@ -66,7 +66,11 @@ and explicit publication authorization:
 3. Build NuGet convenience packages from a fresh extraction of the approved
    source with the committed version. Inspect the embedded metadata, README,
    legal files, DLL/XML and symbol/source contents. Record package hashes and
-   their source correspondence before granting registry credentials.
+   their source correspondence before granting registry credentials. The
+   manual `Publish approved NuGet package` workflow does this from `master`:
+   run it with the version and the voted source SHA-512, download and inspect
+   the `nuget-VERSION-COMMIT` artifact, then run it again at the same `master`
+   commit with that run ID and the package SHA-512 to push exactly those bytes.
 4. Check whether that exact package ID/version exists in each intended registry.
    An existing version is a stop-and-reconcile condition. Do not overwrite it,
    regenerate a different package under it or mask a conflict with
