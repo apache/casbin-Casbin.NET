@@ -93,10 +93,38 @@ public class StringUtilTest
         ["r.obj in (p.obj)", "r.obj in (p.obj)"]
     ];
 
+    public static IEnumerable<object[]> ReplaceInOperatorTestData =
+    [
+        ["p.role in r.sub.Roles", "r.sub.Roles.Contains(p.role)"],
+        ["r.sub.Id in r.obj.Owners", "r.obj.Owners.Contains(r.sub.Id)"],
+        ["(r.sub.Id in r.obj.Owners)", "(r.obj.Owners.Contains(r.sub.Id))"],
+        ["( r.sub.Id in r.obj.Owners )", "( r.obj.Owners.Contains(r.sub.Id) )"],
+        ["r.obj in (p.obj)", "(p.obj).Contains(r.obj)"],
+        ["(r.obj in (p.obj))", "((p.obj).Contains(r.obj))"],
+        ["r.sub.Id  in  r.obj.Owners", "r.obj.Owners.Contains(r.sub.Id)"],
+        ["(r.sub.Id) in r.obj.Owners", "r.obj.Owners.Contains((r.sub.Id))"],
+        [
+            "r.sub.Id in r.obj.Owners && p.role in r.sub.Roles",
+            "r.obj.Owners.Contains(r.sub.Id) && r.sub.Roles.Contains(p.role)"
+        ],
+        ["r.sub.Id in r.obj.GetOwners()", "r.obj.GetOwners().Contains(r.sub.Id)"],
+        ["r.sub.GetId() in r.obj.Owners", "r.obj.Owners.Contains(r.sub.GetId())"],
+        ["r.sub.Id in getOwners(r.sub)", "getOwners(r.sub).Contains(r.sub.Id)"],
+        ["r.sub.Id in ((r.obj.Owners))", "((r.obj.Owners)).Contains(r.sub.Id)"],
+        ["\"alice\" in r.obj.Owners", "r.obj.Owners.Contains(\"alice\")"],
+        ["r.obj == \"a in b\"", "r.obj == \"a in b\""],
+        ["r.obj == \"f(x) in y\"", "r.obj == \"f(x) in y\""]
+    ];
+
     [Theory]
     [MemberData(nameof(ReplaceInListOperatorTestData))]
     public void TestReplaceInListOperator(string expressionString, string expected) =>
         Assert.Equal(expected, StringUtil.ReplaceInListOperator(expressionString));
+
+    [Theory]
+    [MemberData(nameof(ReplaceInOperatorTestData))]
+    public void TestReplaceInOperator(string expressionString, string expected) =>
+        Assert.Equal(expected, StringUtil.ReplaceInOperator(expressionString));
 
     [Theory]
     [MemberData(nameof(RemoveCommentsTestData))]
