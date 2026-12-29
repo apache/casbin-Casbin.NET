@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Casbin.Util
@@ -25,7 +26,6 @@ namespace Casbin.Util
     internal static class StringUtil
     {
         private static readonly Regex s_evalRegex = new(@"\beval\((?<rule>[^)]*)\)");
-        private static readonly Regex s_inOperatorRegex = new(@"([a-zA-Z0-9_.()""]+) in ([a-zA-Z0-9_.()""]+)");
         private static readonly Regex s_inListOperatorRegex = new(@"([a-zA-Z0-9_.]+)\s+in\s+(?:\(((?:""(?:[^""\\]|\\.)*""|[^()""])*)\)|\[((?:""(?:[^""\\]|\\.)*""|[^\[\]""])*)\])");
 
         /// <summary>
@@ -210,17 +210,256 @@ namespace Casbin.Util
         /// <returns></returns>
         internal static string ReplaceInOperator(string expressString)
         {
-            var res = s_inOperatorRegex.Replace(expressString, match =>
+            if (string.IsNullOrEmpty(expressString))
             {
-                GroupCollection matchGroups = match.Groups;
-                int subMatchCount = matchGroups.Count - 1;
-                if(subMatchCount == 2)
+                return expressString;
+            }
+
+            List<InReplacement> replacements = new();
+            int index = 0;
+            int lastReplacementEnd = 0;
+            while (index < expressString.Length)
+            {
+                char current = expressString[index];
+                if (current is '"' or '\'')
                 {
-                    return matchGroups[2].Value + ".Contains(" + matchGroups[1].Value + ")";
+                    int literalEnd = GetStringLiteralEnd(expressString, index);
+                    index = literalEnd > index ? literalEnd : index + 1;
+                    continue;
                 }
-                return matchGroups[0].Value;
-            });
-            return res;
+
+                if (IsInOperator(expressString, index) &&
+                    TryParseLeftOperand(expressString, index, out int leftStart, out int leftEnd) &&
+                    TryParseRightOperand(expressString, index + 2, out int rightStart, out int rightEnd) &&
+                    leftStart >= lastReplacementEnd)
+                {
+                    string left = expressString.Substring(leftStart, leftEnd - leftStart);
+                    string right = expressString.Substring(rightStart, rightEnd - rightStart);
+                    replacements.Add(new InReplacement(leftStart, rightEnd, right + ".Contains(" + left + ")"));
+                    lastReplacementEnd = rightEnd;
+                    index = rightEnd;
+                    continue;
+                }
+
+                index++;
+            }
+
+            if (replacements.Count is 0)
+            {
+                return expressString;
+            }
+
+            StringBuilder builder = new(expressString.Length + replacements.Count * 16);
+            int position = 0;
+            foreach (InReplacement replacement in replacements)
+            {
+                builder.Append(expressString, position, replacement.Start - position);
+                builder.Append(replacement.Value);
+                position = replacement.End;
+            }
+            builder.Append(expressString, position, expressString.Length - position);
+            return builder.ToString();
+        }
+
+        private static bool IsInOperator(string text, int index)
+        {
+            return text[index] is 'i' && index + 1 < text.Length && text[index + 1] is 'n'
+                && index > 0 && index + 2 < text.Length
+                && char.IsWhiteSpace(text[index - 1]) && char.IsWhiteSpace(text[index + 2]);
+        }
+
+        private static bool IsOperandChar(char c)
+        {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                || (c >= '0' && c <= '9') || c == '_' || c == '.';
+        }
+
+        private static bool TryParseLeftOperand(string text, int inIndex, out int start, out int end)
+        {
+            int i = inIndex - 1;
+            while (i >= 0 && char.IsWhiteSpace(text[i]))
+            {
+                i--;
+            }
+
+            end = i + 1;
+            while (i >= 0)
+            {
+                char c = text[i];
+                if (c is '"' or '\'')
+                {
+                    int literalStart = FindStringLiteralStart(text, i);
+                    if (literalStart < 0)
+                    {
+                        break;
+                    }
+                    i = literalStart - 1;
+                    break;
+                }
+
+                if (c is ')')
+                {
+                    int openIndex = FindMatchingOpenParenthesis(text, i);
+                    if (openIndex < 0)
+                    {
+                        break;
+                    }
+                    i = openIndex - 1;
+                    continue;
+                }
+
+                if (IsOperandChar(c))
+                {
+                    i--;
+                    continue;
+                }
+
+                break;
+            }
+
+            start = i + 1;
+            return start < end;
+        }
+
+        private static bool TryParseRightOperand(string text, int inEnd, out int start, out int end)
+        {
+            int i = inEnd;
+            while (i < text.Length && char.IsWhiteSpace(text[i]))
+            {
+                i++;
+            }
+
+            start = i;
+            while (i < text.Length)
+            {
+                char c = text[i];
+                if (c is '"' or '\'')
+                {
+                    int literalEnd = GetStringLiteralEnd(text, i);
+                    i = literalEnd > i ? literalEnd : i + 1;
+                    break;
+                }
+
+                if (c is '(')
+                {
+                    int closeIndex = FindMatchingCloseParenthesis(text, i);
+                    if (closeIndex < 0)
+                    {
+                        break;
+                    }
+                    i = closeIndex + 1;
+                    continue;
+                }
+
+                if (IsOperandChar(c))
+                {
+                    i++;
+                    continue;
+                }
+
+                break;
+            }
+
+            end = i;
+            return start < end;
+        }
+
+        private static int FindMatchingOpenParenthesis(string text, int closeIndex)
+        {
+            int depth = 0;
+            for (int i = closeIndex; i >= 0; i--)
+            {
+                char c = text[i];
+                if (c is '"' or '\'')
+                {
+                    int literalStart = FindStringLiteralStart(text, i);
+                    if (literalStart >= 0)
+                    {
+                        i = literalStart;
+                    }
+                    continue;
+                }
+
+                if (c is ')')
+                {
+                    depth++;
+                }
+                else if (c is '(')
+                {
+                    depth--;
+                    if (depth is 0)
+                    {
+                        return i;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        private static int FindMatchingCloseParenthesis(string text, int openIndex)
+        {
+            int depth = 0;
+            for (int i = openIndex; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c is '"' or '\'')
+                {
+                    i = GetStringLiteralEnd(text, i) - 1;
+                    continue;
+                }
+
+                if (c is '(')
+                {
+                    depth++;
+                }
+                else if (c is ')')
+                {
+                    depth--;
+                    if (depth is 0)
+                    {
+                        return i;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        private static int FindStringLiteralStart(string text, int endIndex)
+        {
+            char quote = text[endIndex];
+            for (int i = endIndex - 1; i >= 0; i--)
+            {
+                if (text[i] != quote || IsEscaped(text, i))
+                {
+                    continue;
+                }
+                return i;
+            }
+            return -1;
+        }
+
+        private static bool IsEscaped(string text, int index)
+        {
+            int backslashCount = 0;
+            for (int i = index - 1; i >= 0 && text[i] == '\\'; i--)
+            {
+                backslashCount++;
+            }
+            return (backslashCount & 1) == 1;
+        }
+
+        private readonly struct InReplacement
+        {
+            public InReplacement(int start, int end, string value)
+            {
+                Start = start;
+                End = end;
+                Value = value;
+            }
+
+            public int Start { get; }
+            public int End { get; }
+            public string Value { get; }
         }
 
         /// <summary>

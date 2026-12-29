@@ -268,6 +268,79 @@ public class EnforcerTest
     }
 
     [Fact]
+    public void TestInOperatorInEvalRule()
+    {
+        const string model = """
+            [request_definition]
+            r = sub, obj, act
+
+            [policy_definition]
+            p = sub_rule, act
+
+            [policy_effect]
+            e = some(where (p.eft == allow))
+
+            [matchers]
+            m = r.act == p.act && eval(p.sub_rule)
+            """;
+
+        var subject = new { Id = "alice" };
+        var resource = new { Owners = new List<string> { "alice" } };
+
+        foreach (string rule in new[] { "r.sub.Id in r.obj.Owners", " r.sub.Id in r.obj.Owners " })
+        {
+            Enforcer e = new(DefaultModel.CreateFromText(model));
+            e.AddPolicy(rule, "edit");
+            Assert.True(e.Enforce(subject, resource, "edit"));
+            Assert.False(e.Enforce(new { Id = "bob" }, resource, "edit"));
+        }
+
+        const string bracketedMatcherModel = """
+            [request_definition]
+            r = sub, obj, act
+
+            [policy_definition]
+            p = sub_rule, act
+
+            [policy_effect]
+            e = some(where (p.eft == allow))
+
+            [matchers]
+            m = r.act == p.act && (eval(p.sub_rule))
+            """;
+
+        Enforcer bracketed = new(DefaultModel.CreateFromText(bracketedMatcherModel));
+        bracketed.AddPolicy("r.sub.Id in r.obj.Owners", "edit");
+        Assert.True(bracketed.Enforce(subject, resource, "edit"));
+    }
+
+    [Fact]
+    public void TestEvalRuleWithTopLevelOrIsBracketed()
+    {
+        const string model = """
+            [request_definition]
+            r = sub, obj, act
+
+            [policy_definition]
+            p = sub_rule, act
+
+            [policy_effect]
+            e = some(where (p.eft == allow))
+
+            [matchers]
+            m = r.act == p.act && eval(p.sub_rule)
+            """;
+
+        Enforcer e = new(DefaultModel.CreateFromText(model));
+        e.AddPolicy("r.sub == r.obj || r.sub == \"root\"", "edit");
+
+        Assert.True(e.Enforce("root", "data1", "edit"));
+        Assert.False(e.Enforce("root", "data1", "read"));
+        Assert.True(e.Enforce("data1", "data1", "edit"));
+        Assert.False(e.Enforce("bob", "data1", "edit"));
+    }
+
+    [Fact]
     public void TestRbacModelInMemoryIndeterminate()
     {
         IModel m = DefaultModel.Create();
